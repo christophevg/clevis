@@ -39,7 +39,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
-from clevis.factory import get_factory
+from clevis.factory import Parser, get_factory
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,7 @@ def configclass(
   aliases: list[str] | None = None,
   config: str | None = None,
   default_cmd: bool = False,
+  parser: Parser | None = None,
 ) -> type[T] | Callable[[type[T]], type[T]]:
   """
   Decorator that registers a dataclass with Clevis's factory system.
@@ -104,6 +105,10 @@ def configclass(
     default_cmd: If True, this subcommand runs when no subcommand is given on the
       CLI. Requires cmd. Only one subcommand per parser may set this (raises
       ValueError at configuration time otherwise).
+    parser: Optional app-scoped parser to register this class's subcommand on,
+      instead of clevis's shared default parser (requires cmd). Opt in when
+      several CLI apps share one process and each must own its own subcommand
+      namespace; pass the SAME parser to get_cmd() for dispatch.
 
   Returns:
     The decorated class (now a dataclass).
@@ -143,7 +148,7 @@ def configclass(
           f"@configclass parameter 'aliases' has no effect without 'cmd' on class {clz.__name__}"
         )
 
-    if cmd:
+    if cmd is not None:
       factory.cmd = cmd
     if help is not None:
       factory.help = help
@@ -153,6 +158,20 @@ def configclass(
       factory.config = config
     if default_cmd:
       factory.default_cmd = default_cmd
+    if cmd is not None and parser is not None:
+      # App-scoped parser: register THIS class's subcommand (and its
+      # default_cmd marker — the _default_cmds map is keyed per parser,
+      # so multiple apps may each have their own default) onto the given
+      # parser instead of clevis's shared default parser. This lets
+      # several CLI apps in one process each own a same-named subcommand
+      # (e.g. a still-unstripped core router and an extracted app package
+      # both declaring cmd="chat") without colliding — argparse's
+      # one-app-one-parser convention, opt-in per class.
+      factory.parser = parser
+    if parser is not None and cmd is None:
+      logger.warning(
+        f"@configclass parameter 'parser' has no effect without 'cmd' on class {clz.__name__}"
+      )
     return clz
 
   # Decorator return logic:

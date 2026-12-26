@@ -445,6 +445,7 @@ def configclass(
   aliases: list[str] | None = None,
   config: str | None = None,
   default_cmd: bool = False,
+  parser: Parser | None = None,
 ) -> type[T] | Callable[[type[T]], type[T]]:
   """
   Decorator that registers a dataclass with Clevis's factory system.
@@ -472,6 +473,8 @@ def configclass(
     aliases: Optional list of alternative names for the subcommand
     config: Optional TOML extraction key (requires cmd)
     default_cmd: If True, this subcommand runs when no subcommand is given (requires cmd)
+    parser: Optional app-scoped parser for this class's subcommand (requires cmd).
+      Pass the SAME parser to get_cmd() for dispatch.
 
   Returns:
     The decorated class (now a dataclass).

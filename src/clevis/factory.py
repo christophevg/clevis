@@ -74,6 +74,11 @@ class Parser(Protocol):
     ...
 
 
+# Runtime alias: the Parser protocol and argparse.ArgumentParser are
+# structurally compatible; apps passing a real argparse parser satisfy it.
+ArgparseParser = Parser
+
+
 class SubParser(Protocol):
   required: bool
 
