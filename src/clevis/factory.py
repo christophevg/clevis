@@ -36,7 +36,7 @@ import argparse
 import contextlib
 import io
 import sys
-from argparse import Action, Namespace
+from argparse import Namespace
 from collections.abc import Iterator
 from dataclasses import Field, dataclass, field, fields, is_dataclass
 from typing import Any, Literal, Protocol, Union, get_args, get_origin
@@ -48,22 +48,32 @@ class Parser(Protocol):
 
   Any class implementing these two methods can be used as a parser
   for Clevis configuration.
+
+  Typing note: method signatures are deliberately *permissive* (args/kwargs
+  typed ``Any``). Tightening them to argparse's exact overloads makes the
+  protocol *unimplementable* by ``argparse.ArgumentParser`` itself — the
+  compiler would reject every real parser, defeating the protocol's stated
+  purpose (structural compatibility with argparse). ``argparse`` stubs use
+  heavily overloaded signatures, and a protocol method is only compatible
+  with a stricter concrete one if the protocol is the *wider* type, so the
+  protocol must stay loose.
   """
 
   def add_argument(
     self,
     *name_or_flags: str,
-    action: str | type[Action] = ...,
+    action: Any = ...,
     default: Any = ...,
     type: Any = ...,
-    help: str | None = ...,
-    dest: str | None = ...,
+    help: Any = ...,
+    dest: Any = ...,
     **kwargs: Any,
-  ) -> Action:
+  ) -> Any:
     """Add an argument to the parser."""
     ...
 
-  def add_subparsers(self, **kwargs: Any) -> "SubParser": ...
+  def add_subparsers(self, **kwargs: Any) -> Any:
+    """Add subparsers; returns an argparse-compatible sub-parser."""
 
   def parse_args(self, args: list[str] | None = None) -> Namespace:
     """Parse arguments and return a Namespace."""
