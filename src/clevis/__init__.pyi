@@ -18,7 +18,7 @@ from clevis.keyring import KeyringError as KeyringError
 T = TypeVar("T")
 
 __version__: str
-"""Package version (e.g. "0.8.0")."""
+"""Package version (e.g. "0.9.0")."""
 
 # TOML Configuration File Constants
 

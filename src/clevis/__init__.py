@@ -67,7 +67,7 @@ from clevis.keyring import KeyringError as KeyringError
 from clevis.keyring import expand_keyring_placeholders
 from clevis.registration import register_field
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 logger = logging.getLogger(__name__)
 
