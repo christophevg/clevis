@@ -37,7 +37,7 @@ Example:
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, overload
 
 from clevis.factory import Parser, get_factory
 
@@ -48,6 +48,22 @@ logger = logging.getLogger(__name__)
 # that will become a dataclass. The TypeVar preserves type information so that
 # @configclass class X returns type X (not a generic "type" or "object").
 T = TypeVar("T")
+
+
+@overload
+def configclass(cls: type[T]) -> type[T]: ...
+
+
+@overload
+def configclass(
+  *,
+  cmd: str,
+  help: str | None = None,
+  aliases: list[str] | None = None,
+  config: str | None = None,
+  default_cmd: bool = False,
+  parser: Parser | None = None,
+) -> Callable[[type[T]], type[T]]: ...
 
 
 def configclass(
@@ -63,6 +79,14 @@ def configclass(
   Decorator that registers a dataclass with Clevis's factory system.
 
   Applies @dataclass to the class and registers it with get_factory().
+  ...
+
+  Overloads: because the signature mixes a positional class form
+  (``@configclass``) with keyword-only options, a single signature types
+  the decorated class as ``type[Never]`` in the keyword form. The
+  overloads below preserve the class type through both usage forms —
+  apps no longer need ``# type: ignore[arg-type]`` on every decorated
+  config class (clevis issue #37).
 
   Usage::
 

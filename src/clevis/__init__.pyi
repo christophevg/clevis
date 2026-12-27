@@ -61,17 +61,17 @@ class Parser(Protocol):
   def add_argument(
     self,
     *name_or_flags: str,
-    action: str | type[Action] = ...,
+    action: Any = ...,
     default: Any = ...,
     type: Any = ...,
-    help: str | None = ...,
-    dest: str | None = ...,
+    help: Any = ...,
+    dest: Any = ...,
     **kwargs: Any,
-  ) -> Action:
+  ) -> Any:
     """Add an argument to the parser."""
     ...
 
-  def add_subparsers(self, **kwargs: Any) -> SubParser: ...
+  def add_subparsers(self, **kwargs: Any) -> Any: ...
   def parse_args(self, args: list[str] | None = None) -> Namespace:
     """Parse arguments and return a Namespace."""
     ...
@@ -440,6 +440,22 @@ def unpack_type(type_def: type) -> type:
       ValueError: If union has more than 2 types (not supported yet)
   """
   ...
+
+@overload
+def configclass(cls: type[T]) -> type[T]: ...
+
+
+@overload
+def configclass(
+  *,
+  cmd: str,
+  help: str | None = None,
+  aliases: list[str] | None = None,
+  config: str | None = None,
+  default_cmd: bool = False,
+  parser: Parser | None = None,
+) -> Callable[[type[T]], type[T]]: ...
+
 
 def configclass(
   cls: type[T] | None = None,
