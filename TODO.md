@@ -25,6 +25,46 @@ Blocks the Yoker project (to be combined with issue #32 into a new Clevis releas
 Completed via PR #35 (P1-006).
 
 
+### Phase 1.8: App-Scoped Parsers + Program-Provided Config Overrides (P1) - COMPLETE ✅
+
+Blocks the Yoker project (DEC-22 command wave; coordination via yoker
+project). Unpublished — local commits on master, pending a 0.8.0
+release combined with earlier work.
+
+- **C4 — app-scoped parsers**: `@configclass(..., parser=PARSER)` (opt-in
+  per class, requires `cmd=`) registers the subcommand on the given
+  parser instead of clevis's shared default parser. Several CLI apps
+  co-existing in one process each own their own subcommand namespace
+  (argparse one-app-one-parser convention). The SAME parser must be
+  passed to `get_cmd(parser=PARSER)`; default-subcommand state is keyed
+  per parser, so each app may mark its own default.
+- **C5 — `get_config(..., overrides={...})`**: program-provided dict,
+  deep-merged after TOML / before CLI args (TOML < overrides < CLI,
+  CLI wins). Nested dicts merge key-by-key, scalars/lists replace;
+  unknown top-level override keys raise ConfigError (dacite would
+  silently drop them). Primary consumer: yoker-core's manifest-aware
+  loader (agent.toml overrides from resolved sources), replacing a
+  hand-rolled cascade reimplementation.
+- Both completed via local commit 9e500ed (tests/test_overrides.py,
+  11 tests pinning the cascade).
+
+- [ ] **P3-017: Decoration-time metadata survives factory registry resets**
+- `@configclass` stores its metadata (cmd/config/help/aliases/parser/
+  default_cmd) exclusively on the factory singleton; `_reset_factories()`
+  (test-isolation aid) wipes it, so classes registered before a reset
+  silently lose their registration mid-process.
+- LIVE demonstration: clevis's own `tests/test_overrides.py` needed an
+  autouse fixture re-asserting `factory.cmd`/`factory.parser` because
+  `test_bug_regression.py`/`test_security.py` (alphabetically earlier)
+  reset the registry mid-suite (commit 9e500ed).
+- **Proposed change**: mirror the metadata onto the decorated class at
+  decoration time; `get_factory`/`_ensure_configured` synthesize from
+  class attributes when the registry entry is missing. Complementary to
+  P3-016 (MRO fallback for dynamic subclasses), which stays separate.
+- **Priority**: P3 — backlog only; not blocking yoker (the fixture
+  workaround is contained; production code never resets the registry).
+
+
 ### Phase 2: Dynamic Field Registration (P2 - High) - COMPLETE ✅
 
 Plugin configuration support for architectures like Yoker.
