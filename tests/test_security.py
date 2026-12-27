@@ -73,11 +73,11 @@ class TestSecurityError:
   def test_security_error_message_formatting(self):
     """SecurityError message should contain all relevant info."""
     error = SecurityError(
-      "Configuration file /path/to/file is readable by group/other (mode 0o644).",
+      "Configuration file /path/to/file is more permissive than 600 (mode 0o644).",
       "/path/to/file",
       "file_permissions",
     )
-    assert "readable by group/other" in str(error)
+    assert "more permissive than 600" in str(error)
     assert "/path/to/file" in str(error)
 
 
@@ -106,8 +106,8 @@ class TestFilePermissions:
       finally:
         os.chdir(original_dir)
 
-  def test_insecure_file_permissions_reject(self):
-    """File with 0o644 permissions should be rejected by default."""
+  def test_project_file_over_ceiling_rejected(self):
+    """Project file beyond the 0o644 ceiling (group/other write) is rejected."""
     _reset_factories()
 
     @dataclass
@@ -117,20 +117,20 @@ class TestFilePermissions:
     with tempfile.TemporaryDirectory() as tmpdir:
       config_file = Path(tmpdir) / "test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure: world readable
+      config_file.chmod(0o666)  # Beyond ceiling: group/other writable
 
       original_dir = os.getcwd()
       try:
         os.chdir(tmpdir)
         with pytest.raises(SecurityError) as exc_info:
           get_config(Config, name="test", user=False, project=True, args=[])
-        assert "readable by group/other" in str(exc_info.value)
+        assert "more permissive than 644" in str(exc_info.value)
         assert exc_info.value.check == "file_permissions"
       finally:
         os.chdir(original_dir)
 
   def test_insecure_file_permissions_log(self):
-    """File with 0o644 permissions should log warning when action is LOG."""
+    """File beyond the 0o644 ceiling should log warning when action is LOG."""
     _reset_factories()
 
     @dataclass
@@ -140,7 +140,7 @@ class TestFilePermissions:
     with tempfile.TemporaryDirectory() as tmpdir:
       config_file = Path(tmpdir) / "test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure
+      config_file.chmod(0o666)  # Beyond ceiling: group/other writable
 
       original_dir = os.getcwd()
       try:
@@ -162,7 +162,7 @@ class TestFilePermissions:
         os.chdir(original_dir)
 
   def test_insecure_file_permissions_dont_check(self):
-    """File with 0o644 permissions should be skipped with DONT_CHECK."""
+    """File beyond the 0o644 ceiling should be skipped with DONT_CHECK."""
     _reset_factories()
 
     @dataclass
@@ -172,7 +172,7 @@ class TestFilePermissions:
     with tempfile.TemporaryDirectory() as tmpdir:
       config_file = Path(tmpdir) / "test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure
+      config_file.chmod(0o666)  # Beyond ceiling: group/other writable
 
       original_dir = os.getcwd()
       try:
@@ -204,6 +204,158 @@ class TestFilePermissions:
     # No config file exists - should not raise
     config = get_config(Config, name="nonexistent", user=False, project=True, args=[])
     assert config.name == "default"
+
+
+class TestFilePermissionCeiling:
+  """Permission-ceiling semantics and per-level defaults (issue #38).
+
+  The ceiling is the *most permissive* mode accepted: any stricter mode
+  passes as well. Project-level default is 0o644 (shared artifacts);
+  user-level default is 0o600 (owner-only, secrets live here).
+  """
+
+  @dataclass
+  class _Config:
+    name: str = "default"
+
+  def test_project_644_passes_by_default(self, tmp_path):
+    """Project-level file with 0o644 passes by default (shared artifact, issue #38)."""
+    _reset_factories()
+
+    config_file = tmp_path / "test.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o644)  # Fresh clone default: world-readable
+
+    original_dir = os.getcwd()
+    try:
+      os.chdir(tmp_path)
+      config = get_config(self._Config, name="test", user=False, project=True, args=[])
+      assert config.name == "test"
+    finally:
+      os.chdir(original_dir)
+
+  def test_project_666_still_rejected(self, tmp_path):
+    """Project-level file writable by group/other must still be rejected."""
+    _reset_factories()
+
+    config_file = tmp_path / "test.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o666)  # World-writable: beyond the 644 ceiling
+
+    original_dir = os.getcwd()
+    try:
+      os.chdir(tmp_path)
+      with pytest.raises(SecurityError) as exc_info:
+        get_config(self._Config, name="test", user=False, project=True, args=[])
+      assert exc_info.value.check == "file_permissions"
+    finally:
+      os.chdir(original_dir)
+
+  def test_project_stricter_modes_pass(self, tmp_path):
+    """Modes stricter than the 644 ceiling pass at project level (640, 600)."""
+    _reset_factories()
+
+    for target_mode in (0o640, 0o600):
+      config_file = tmp_path / "test.toml"
+      config_file.write_text(f'name = "{target_mode}"\n')
+      config_file.chmod(target_mode)
+
+      original_dir = os.getcwd()
+      try:
+        os.chdir(tmp_path)
+        config = get_config(self._Config, name="test", user=False, project=True, args=[])
+        assert config.name == str(target_mode)
+      finally:
+        os.chdir(original_dir)
+
+  def test_project_reject_hint_mentions_644(self, tmp_path):
+    """Project-level rejection hint suggests chmod with the 644 ceiling."""
+    _reset_factories()
+
+    config_file = tmp_path / "test.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o666)
+
+    original_dir = os.getcwd()
+    try:
+      os.chdir(tmp_path)
+      with pytest.raises(SecurityError) as exc_info:
+        get_config(self._Config, name="test", user=False, project=True, args=[])
+      assert "chmod 644" in str(exc_info.value)
+    finally:
+      os.chdir(original_dir)
+
+  def test_user_644_still_rejected(self, tmp_path, monkeypatch):
+    """User-level file with 0o644 is still rejected (owner-only ceiling)."""
+    _reset_factories()
+
+    config_file = tmp_path / ".test.toml"
+    config_file.write_text('name = "user"\n')
+    config_file.chmod(0o644)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    with pytest.raises(SecurityError) as exc_info:
+      get_config(self._Config, name="test", user=True, project=False, args=[])
+    assert exc_info.value.check == "file_permissions"
+
+  def test_user_666_still_rejected(self, tmp_path, monkeypatch):
+    """User-level file writable by group/other is rejected (600 ceiling)."""
+    _reset_factories()
+
+    config_file = tmp_path / ".test.toml"
+    config_file.write_text('name = "user"\n')
+    config_file.chmod(0o666)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    with pytest.raises(SecurityError):
+      get_config(self._Config, name="test", user=True, project=False, args=[])
+
+  def test_explicit_ceiling_overrides_default(self, tmp_path):
+    """``file_permissions_ceiling`` in the security config overrides defaults."""
+    _reset_factories()
+
+    config_file = tmp_path / "test.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o644)
+
+    original_dir = os.getcwd()
+    try:
+      os.chdir(tmp_path)
+      # Re-tighten: reject 644 at project level again via explicit ceiling.
+      with pytest.raises(SecurityError) as exc_info:
+        get_config(
+          self._Config,
+          name="test",
+          user=False,
+          project=True,
+          args=[],
+          security={
+            "file_permissions": SecurityAction.REJECT,
+            "directory_permissions": SecurityAction.REJECT,
+            "file_permissions_ceiling": 0o600,
+          },
+        )
+      assert "more permissive than 600" in str(exc_info.value)
+      assert "mode 0o644" in str(exc_info.value)
+    finally:
+      os.chdir(original_dir)
+
+  def test_execute_bit_rejected(self, tmp_path):
+    """Any execute bit beyond the ceiling is rejected (mask semantics)."""
+    _reset_factories()
+
+    config_file = tmp_path / "test.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o744)  # Owner execute: outside the 644 mask
+
+    original_dir = os.getcwd()
+    try:
+      os.chdir(tmp_path)
+      with pytest.raises(SecurityError) as exc_info:
+        get_config(self._Config, name="test", user=False, project=True, args=[])
+      assert exc_info.value.check == "file_permissions"
+    finally:
+      os.chdir(original_dir)
 
 
 class TestDirectoryPermissions:
@@ -301,8 +453,8 @@ class TestDirectoryPermissions:
 class TestDefaultSecurity:
   """Tests for default security behavior."""
 
-  def test_default_is_reject(self):
-    """Default security should be maximally strict (REJECT)."""
+  def test_default_is_reject_at_user_level(self, monkeypatch):
+    """Default security should still REJECT over-permissive user-level files."""
     _reset_factories()
 
     @dataclass
@@ -310,19 +462,17 @@ class TestDefaultSecurity:
       name: str = "default"
 
     with tempfile.TemporaryDirectory() as tmpdir:
-      config_file = Path(tmpdir) / "test.toml"
+      config_file = Path(tmpdir) / ".test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure
+      config_file.chmod(0o666)  # Beyond the 0o600 user-level ceiling
 
-      original_dir = os.getcwd()
-      try:
-        os.chdir(tmpdir)
-        # No security parameter - should use default REJECT
-        with pytest.raises(SecurityError) as exc_info:
-          get_config(Config, name="test", user=False, project=True, args=[])
-        assert exc_info.value.check == "file_permissions"
-      finally:
-        os.chdir(original_dir)
+      monkeypatch.setattr(
+        Path, "home", lambda: Path(tmpdir)
+      )
+      # No security parameter - should use default REJECT
+      with pytest.raises(SecurityError) as exc_info:
+        get_config(Config, name="test", user=True, project=False, args=[])
+      assert exc_info.value.check == "file_permissions"
 
   def test_backward_compatibility(self):
     """Existing code should work without changes."""
@@ -373,7 +523,7 @@ class TestIntegration:
     with tempfile.TemporaryDirectory() as tmpdir:
       config_file = Path(tmpdir) / "test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure file
+      config_file.chmod(0o666)  # Beyond ceiling: group/other writable
 
       # Make directory world-writable
       Path(tmpdir).chmod(0o777)
@@ -411,7 +561,7 @@ class TestIntegration:
     with tempfile.TemporaryDirectory() as tmpdir:
       config_file = Path(tmpdir) / "test.toml"
       config_file.write_text('name = "test"\n')
-      config_file.chmod(0o644)  # Insecure file
+      config_file.chmod(0o666)  # Beyond ceiling: group/other writable
 
       original_dir = os.getcwd()
       try:

@@ -139,8 +139,23 @@ Clevis validates file permissions by default:
 ```python
 from clevis import get_config, SecurityAction
 
-# Default: reject insecure configurations
+# Default: reject over-permissive configurations
 config = get_config(Config, name="myapp")
+```
+
+The check is a permission **ceiling** — the most permissive mode accepted.
+Any stricter mode passes as well: `UserConfigProvider` defaults to `0o600`
+(user-level files may hold secrets; owner-only), while `ProjectConfigProvider`
+defaults to `0o644` (project TOMLs are shared artifacts — fresh clones are
+world-readable by design).
+
+> **v0.9.0 breaking change:** project-level TOML files now accept mode 644
+> (and any stricter mode); only group/other *writable* files are rejected.
+> Secrets belong in `~/.{name}.toml` (still 600), `clevis[keyring]` or
+> env-var interpolation.
+
+```python
+from clevis import get_config, SecurityAction
 
 # Disable checks (for containers, testing)
 config = get_config(
@@ -154,6 +169,13 @@ config = get_config(
     Config,
     name="myapp",
     security={"file_permissions": SecurityAction.LOG}
+)
+
+# Re-tighten the project-level ceiling back to 600
+config = get_config(
+    Config,
+    name="myapp",
+    security={"file_permissions_ceiling": 0o600}
 )
 ```
 

@@ -1324,7 +1324,8 @@ Security
 Clevis validates configuration file security by default to protect against
 common vulnerabilities:
 
-- **File permissions**: Rejects files readable by group/other (mode 0o644)
+- **File permissions**: Rejects files with permissions beyond the level's
+  ceiling (`0o644` for project-level, `0o600` for user-level files)
 - **Directory permissions**: Rejects files in world-writable directories
 
 This protects against:
@@ -1341,13 +1342,29 @@ By default, Clevis rejects configuration files with security issues:
 
    from clevis import get_config
 
-   # Default: reject insecure configurations
+   # Default: reject over-permissive configurations
    config = get_config(Config, name="myapp")
+
+The file-permission check is a permission *ceiling*: the most permissive
+mode accepted, with any stricter mode passing as well.
+
+- **User-level** (``~/.myapp.toml``): ceiling ``0o600`` — owner-only, since
+  user files may hold secrets
+- **Project-level** (``./myapp.toml``): ceiling ``0o644`` — shared artifacts
+  ship in repos and fresh clones are world-readable by design
 
 This will raise ``SecurityError`` if either:
 
-- Config file is readable by group/other (``chmod 644`` vs ``chmod 600``)
+- Config file mode has bits beyond the level's ceiling (e.g. group/other
+  *writable* at project level: ``chmod 666`` vs ``chmod 644``)
 - Config file is in a world-writable directory (like ``/tmp``)
+
+.. note::
+
+   **Version 0.9.0 breaking change**: project-level files previously required
+   owner-only ``0o600`` and rejected fresh clones (mode 644). Set
+   ``security={"file_permissions_ceiling": 0o600}`` to restore the old
+   posture; see `Fine-Grained Control`_ below.
 
 Disable Security Checks
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1406,6 +1423,19 @@ Configure each security check independently:
        }
    )
 
+Adjust the permission ceiling (e.g. restore the pre-0.9 owner-only posture
+for project-level files):
+
+.. code-block:: python
+
+   from clevis import get_config
+
+   config = get_config(
+       Config,
+       name="myapp",
+       security={"file_permissions_ceiling": 0o600}
+   )
+
 Security Actions
 ~~~~~~~~~~~~~~~~~
 
@@ -1426,8 +1456,11 @@ Fixing Security Issues
 
 .. code-block:: bash
 
-   # Secure: owner read/write only
+   # Owner-only (user-level files): secrets live here
    chmod 600 ~/.myapp.toml
+
+   # Shared project file: ceiling is 0o644 — group/world *read* is fine
+   chmod 644 ./myapp.toml
 
    # Check current permissions
    ls -la ~/.myapp.toml
@@ -1458,8 +1491,10 @@ When security validation fails:
 
 .. code-block:: text
 
-   SecurityError: Configuration file /tmp/myapp.toml is readable by group/other (mode 0o644).
+   SecurityError: Configuration file /tmp/myapp.toml is more permissive than 600 (mode 0o644).
    Use 'chmod 600 /tmp/myapp.toml' to fix.
+
+(For a shared project-level file, the hint reads ``chmod 644``.)
 
 Or:
 

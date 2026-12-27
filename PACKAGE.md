@@ -304,9 +304,11 @@ Securely load a TOML file with default security checks (TOCTOU-safe).
 
 ---
 
-### `check_file_permissions(path, action)`
+### `check_file_permissions(path, action, *, ceiling=0o600)`
 
-TOCTOU-safe file permission check. Returns `(check_passed, file_descriptor)`.
+TOCTOU-safe permission-ceiling check. The file passes iff its mode has no
+bits set outside `ceiling` (e.g. `0o644` for shared project-level files) —
+any stricter mode passes as well. Returns `(check_passed, file_descriptor)`.
 
 ---
 
