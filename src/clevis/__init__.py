@@ -895,14 +895,19 @@ def get_config(
   args: list[str] | None = None,  # used for testing, simulating sys.argv
   security: SecurityConfig | None = None,
   cascade: list[ConfigProvider] | None = None,
+  overrides: dict[str, Any] | None = None,
 ) -> T:
   """
   Load configuration from TOML files and CLI arguments.
 
   Merges configuration from (in order of precedence):
   1. CLI arguments (highest priority) - only when cli=True or args is provided
-  2. Middle cascade (default: project TOML, then user TOML) - deep-merged
-  3. Dataclass defaults (lowest priority, filled by dacite)
+  2. ``overrides`` dict (when provided) - deep-merged, wins over TOML.
+     Use for program-provided values that must beat user/project TOML
+     yet remain overridable on the CLI (e.g. source-local agent.toml
+     settings in a manifest-driven runner).
+  3. Middle cascade (default: project TOML, then user TOML) - deep-merged
+  4. Dataclass defaults (lowest priority, filled by dacite)
 
   The middle cascade is a list of :class:`ConfigProvider` instances. When
   ``cascade`` is ``None`` (the default), the default cascade is built from
@@ -948,6 +953,11 @@ def get_config(
       cascade: Optional list of :class:`ConfigProvider` instances replacing
           the default middle layers. When provided, ``user``/``project`` and
           ``security`` are ignored.
+      overrides: Optional dict deep-merged AFTER the middle cascade and
+          BEFORE CLI args, i.e. TOML < overrides < CLI (CLI wins). Values
+          may be nested dicts matching the dataclass structure. Deep-merge
+          semantics: nested tables merge key-by-key; scalar/list values
+          replace.
 
   Returns:
       An instance of the dataclass with merged configuration
@@ -997,6 +1007,23 @@ def get_config(
         config_name=name,
         suggest_cli=cli,
       )
+
+  # Deep-merge program-provided overrides (between TOML/section-extraction
+  # and CLI — CLI wins). Section extraction already happened above, so
+  # overrides can target the extracted (root-level) fields directly.
+  # Top-level keys are validated against the dataclass fields: a typoed
+  # program-provided key must fail loudly, not be silently dropped by
+  # from_dict (nested keys are validated by dacite).
+  if overrides:
+    unknown = set(overrides) - {f.name for f in fields(clz)}
+    if unknown:
+      raise ConfigError(
+        message=(f"Unknown override field(s) for {clz.__name__}: {', '.join(sorted(unknown))}"),
+        field_path=", ".join(sorted(unknown)),
+        config_name=name,
+        suggest_cli=False,
+      )
+    cfg = deep_merge(cfg, overrides)
 
   # Parse CLI args if requested and merge them into the config
   if cli or args is not None:

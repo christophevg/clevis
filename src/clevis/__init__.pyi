@@ -329,6 +329,7 @@ def get_config(
   args: list[str] | None = ...,
   security: SecurityConfig | None = ...,
   cascade: list[ConfigProvider] | None = ...,
+  overrides: dict[str, Any] | None = ...,
 ) -> T:
   """
   Load configuration from TOML files and CLI arguments.
@@ -357,6 +358,8 @@ def get_config(
       cascade: Optional list of ConfigProvider instances replacing the
           default middle layers. When provided, ``user``/``project`` and
           ``security`` are ignored.
+      overrides: Optional dict deep-merged AFTER the middle cascade and
+          BEFORE CLI args, i.e. TOML < overrides < CLI (CLI wins).
 
   Returns:
       An instance of the dataclass with merged configuration
