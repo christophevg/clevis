@@ -4,12 +4,12 @@ Type stubs for clevis - Configuration management for Python projects.
 Provides type hints for IDE autocompletion and static type checking.
 """
 
-from argparse import Action, Namespace
+from argparse import Namespace
 from collections.abc import Callable
 from dataclasses import Field, dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol, TypedDict, TypeVar, runtime_checkable
+from typing import Any, BinaryIO, Protocol, TypedDict, TypeVar, overload, runtime_checkable
 
 from clevis.keyring import KeyringError as KeyringError
 
@@ -36,10 +36,15 @@ class SecurityAction(Enum):
   REJECT = "reject"
 
 class SecurityConfig(TypedDict, total=False):
-  """Configuration for security checks."""
+  """Configuration for security checks.
+
+  ``file_permissions_ceiling`` is the most permissive file mode accepted
+  (int, e.g. ``0o600``); any mode with bits outside it is rejected.
+  """
 
   file_permissions: SecurityAction
   directory_permissions: SecurityAction
+  file_permissions_ceiling: int
 
 class SecurityError(Exception):
   """Raised when a security check fails."""
@@ -282,9 +287,13 @@ loads_toml: Callable[[str], dict[str, Any]]
 def check_file_permissions(
   path: Path,
   action: SecurityAction,
+  *,
+  ceiling: int = 0o600,
 ) -> tuple[bool, int | None]:
-  """Check if file has secure permissions (owner-only readable), TOCTOU-safe.
+  """Check that file permissions are no laxer than ``ceiling``, TOCTOU-safe.
 
+  Permission *ceiling* semantics: the file passes iff its mode has no bits
+  set outside ``ceiling`` — stricter modes (600, 640, 604...) pass as well.
   Returns (check_passed, file_descriptor). Caller must close fd if not None.
   """
   ...
@@ -443,8 +452,6 @@ def unpack_type(type_def: type) -> type:
 
 @overload
 def configclass(cls: type[T]) -> type[T]: ...
-
-
 @overload
 def configclass(
   *,
@@ -455,51 +462,6 @@ def configclass(
   default_cmd: bool = False,
   parser: Parser | None = None,
 ) -> Callable[[type[T]], type[T]]: ...
-
-
-def configclass(
-  cls: type[T] | None = None,
-  cmd: str | None = None,
-  help: str | None = None,
-  aliases: list[str] | None = None,
-  config: str | None = None,
-  default_cmd: bool = False,
-  parser: Parser | None = None,
-) -> type[T] | Callable[[type[T]], type[T]]:
-  """
-  Decorator that registers a dataclass with Clevis's factory system.
-
-  Applies @dataclass to the class and registers it with get_factory().
-
-  Usage::
-
-    @configclass
-    class MyConfig:
-      name: str = "default"
-
-  This is equivalent to::
-
-    @dataclass
-    class MyConfig:
-      name: str = "default"
-
-    get_factory(MyConfig)  # register
-
-  Args:
-    cls: The class to decorate (when used without parentheses)
-    cmd: Optional subcommand name for this config
-    help: Optional help text for the subcommand
-    aliases: Optional list of alternative names for the subcommand
-    config: Optional TOML extraction key (requires cmd)
-    default_cmd: If True, this subcommand runs when no subcommand is given (requires cmd)
-    parser: Optional app-scoped parser for this class's subcommand (requires cmd).
-      Pass the SAME parser to get_cmd() for dispatch.
-
-  Returns:
-    The decorated class (now a dataclass).
-  """
-  ...
-
 def _reset_factories() -> None:
   """
   Clear all registered factories and configured parsers.

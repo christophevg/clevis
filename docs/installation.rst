@@ -280,14 +280,20 @@ If you see ``SecurityError`` about file permissions:
 
 .. code-block:: text
 
-   SecurityError: Configuration file ~/.myapp.toml is readable by group/other.
+   SecurityError: Configuration file ~/.myapp.toml is more permissive than 600.
+
+User-level files (``~/.myapp.toml``) must be owner-only. Project-level files
+(``./myapp.toml``) accept mode 644 — chmod them 644 or stricter.
 
 Fix the permissions:
 
 .. code-block:: bash
 
-   # Secure: owner read/write only
+   # Owner-only: user-level files (may hold secrets)
    chmod 600 ~/.myapp.toml
+
+   # Shared artifact: project-level files (644 is the ceiling)
+   chmod 644 ./myapp.toml
 
    # Or skip security checks for development
    # In your code:

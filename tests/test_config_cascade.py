@@ -146,16 +146,26 @@ class TestProjectConfigProvider:
     assert provider() == {}
 
   def test_raises_on_insecure_permissions(self, tmp_path, monkeypatch):
-    """ProjectConfigProvider raises SecurityError for world-readable files."""
+    """ProjectConfigProvider raises SecurityError for over-permissive files."""
     config_file = tmp_path / "myapp.toml"
     config_file.write_text('name = "test"\n')
-    config_file.chmod(0o644)
+    config_file.chmod(0o666)  # Beyond the 0o644 project ceiling
     monkeypatch.chdir(tmp_path)
 
     provider = ProjectConfigProvider("myapp")
     with pytest.raises(SecurityError) as exc_info:
       provider()
     assert exc_info.value.check == "file_permissions"
+
+  def test_644_passes_for_project_provider(self, tmp_path, monkeypatch):
+    """ProjectConfigProvider accepts 0o644 (shared artifact, issue #38)."""
+    config_file = tmp_path / "myapp.toml"
+    config_file.write_text('name = "test"\n')
+    config_file.chmod(0o644)  # Fresh clone default
+    monkeypatch.chdir(tmp_path)
+
+    provider = ProjectConfigProvider("myapp")
+    assert provider() == {"name": "test"}
 
   def test_path_uses_cwd(self, tmp_path, monkeypatch):
     """ProjectConfigProvider resolves path against Path.cwd()."""
@@ -735,7 +745,7 @@ class TestBackwardCompatibility:
 
     project_file = tmp_path / "myapp.toml"
     project_file.write_text('name = "from-project"\n')
-    project_file.chmod(0o644)  # Insecure
+    project_file.chmod(0o666)  # Beyond the 0o644 project ceiling
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.chdir(tmp_path)

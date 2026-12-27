@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: project-level config files (e.g. `./yoker.toml`) now accept
+  mode 644 and any stricter mode — fresh clones no longer trip
+  `SecurityError: file permissions too open`. The file-permission check is
+  now a permission *ceiling*: `UserConfigProvider` keeps the owner-only
+  `0o600` default (secrets belong there), `ProjectConfigProvider` relaxes to
+  `0o644`; files *writable* by group/other are still rejected at both levels.
+  Re-tighten via the new `SecurityConfig["file_permissions_ceiling"]` key
+  (e.g. `0o600`) — also honored by `load_toml_file`.
+
+### Fixed
+
+- Type stub: added the missing `overload` import (ruff F821/F811 in
+  `src/clevis/__init__.pyi`).
+
 ## 0.8.0 (2026-11-23)
 
 ### Added

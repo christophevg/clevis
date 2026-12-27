@@ -12,6 +12,7 @@ not a string).
 """
 
 import argparse
+import sys
 
 import pytest
 from clevis import (
@@ -81,6 +82,11 @@ def test_two_apps_same_cmd_coexist_on_private_parsers() -> None:
 
 def test_shared_parser_collision_still_loud() -> None:
   """Without parser=, two same-named cmds on the DEFAULT parser still collide."""
+  if sys.version_info < (3, 11):
+    pytest.skip(
+      "argparse < 3.11 has no subparser-name conflict check: add_parser"
+      " silently overwrites instead of raising 'conflicting subparser'."
+    )
   @configclass(cmd="chat")
   class ChatA:
     model: str = "A"

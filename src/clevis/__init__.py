@@ -96,10 +96,17 @@ class SecurityAction(Enum):
 
 
 class SecurityConfig(TypedDict, total=False):
-  """Configuration for security checks."""
+  """Configuration for security checks.
+
+  ``file_permissions_ceiling`` is the most permissive file mode accepted
+  (int, e.g. ``0o600``); any mode with bits outside it is rejected. Keys
+  ``file_permissions`` / ``directory_permissions`` select the
+  :class:`SecurityAction`.
+  """
 
   file_permissions: SecurityAction
   directory_permissions: SecurityAction
+  file_permissions_ceiling: int
 
 
 class SecurityError(Exception):
@@ -111,8 +118,20 @@ class SecurityError(Exception):
     super().__init__(message)
 
 
-def check_file_permissions(path: Path, action: SecurityAction) -> tuple[bool, int | None]:
-  """Check if file has secure permissions (owner-only readable).
+def check_file_permissions(
+  path: Path,
+  action: SecurityAction,
+  *,
+  ceiling: int = 0o600,
+) -> tuple[bool, int | None]:
+  """Check that file permissions are no laxer than ``ceiling`` (TOCTOU-safe).
+
+  The check is a permission *ceiling*: the file passes iff its mode has no
+  bits set outside ``ceiling`` — i.e. ``ceiling`` is the most permissive
+  mode accepted, and any stricter mode (``0o600``, ``0o640``, ``0o604``...)
+  passes as well. With the default ceiling ``0o600`` a file readable by
+  group/other is rejected; providers that load shared project-level files
+  pass ``ceiling=0o644``.
 
   Uses file descriptor to prevent TOCTOU race condition between
   permission check and file read.
@@ -120,6 +139,11 @@ def check_file_permissions(path: Path, action: SecurityAction) -> tuple[bool, in
   Args:
     path: Path to configuration file
     action: Security action to take if check fails
+    ceiling: Most permissive mode accepted (e.g. ``0o600`` or ``0o644``).
+      Bits beyond the basic nine permission bits are ignored. Source:
+      ``SecurityConfig["file_permissions_ceiling"]`` or the caller's
+      provider default. Keyword-only with default ``0o600`` so existing
+      callers keep the strict owner-only default.
 
   Returns:
     Tuple of (check_passed, file_descriptor):
@@ -153,12 +177,15 @@ def check_file_permissions(path: Path, action: SecurityAction) -> tuple[bool, in
   try:
     st = os.fstat(fd)
     mode = st.st_mode
-    # Check if group or other can read
-    if mode & (stat.S_IRGRP | stat.S_IROTH):
+    st_mode = stat.S_IMODE(mode)
+    # Permission ceiling: reject any bit outside the allowed mask.
+    # (Bits beyond the nine permission bits — e.g. S_IFCHR-style file-type
+    # bits from st_mode — are stripped by S_IMODE, so only rwx matter.)
+    if st_mode & ~ceiling:
       msg = (
-        f"Configuration file {path} is readable by group/other "
-        f"(mode {oct(mode & 0o777)}). "
-        f"Use 'chmod 600 {path}' to fix."
+        f"Configuration file {path} is more permissive than "
+        f"{oct(ceiling)[2:]} (mode {oct(st_mode)}). "
+        f"Use 'chmod {oct(ceiling)[2:]} {path}' to fix."
       )
       if action == SecurityAction.REJECT:
         os.close(fd)
@@ -432,7 +459,12 @@ class ConfigProvider(Protocol):
 
 
 def _default_security(security: SecurityConfig | None) -> SecurityConfig:
-  """Resolve a security config, defaulting to maximally strict (REJECT)."""
+  """Resolve a security config, defaulting to maximally strict (REJECT).
+
+  Note: no ``file_permissions_ceiling`` is injected here — the ceiling is a
+  per-provider concern (``FileConfigProvider._default_ceiling``), so a dict
+  default in this function would shadow the subclass defaults.
+  """
   if security is None:
     return {
       "file_permissions": SecurityAction.REJECT,
@@ -450,11 +482,16 @@ class FileConfigProvider:
   non-standard paths.
 
   Subclasses customize resolution by setting ``_path_template`` (a
-  ``{name}``-style format string) and overriding ``_root_dir`` to return the
-  directory the formatted filename is joined against.
+  ``{name}``-style format string), overriding ``_root_dir`` to return the
+  directory the formatted filename is joined against, and setting
+  ``_default_ceiling`` to the most permissive file mode their config files
+  may carry.
   """
 
   _path_template: str
+  # Most permissive file mode accepted (ceiling). Subclasses override;
+  # subclass security dicts may also set ``file_permissions_ceiling``.
+  _default_ceiling: int = 0o600
 
   def __init__(self, name: str, security: SecurityConfig | None = None) -> None:
     self._name = name
@@ -470,9 +507,10 @@ class FileConfigProvider:
   def __call__(self) -> dict[str, Any]:
     file_action = self._security.get("file_permissions", SecurityAction.REJECT)
     dir_action = self._security.get("directory_permissions", SecurityAction.REJECT)
+    ceiling = self._security.get("file_permissions_ceiling", self._default_ceiling)
 
     check_directory_permissions(self._path, dir_action)
-    _, fd = check_file_permissions(self._path, file_action)
+    _, fd = check_file_permissions(self._path, file_action, ceiling=ceiling)
     if fd is None:
       # File doesn't exist — not an error, contribute nothing.
       return {}
@@ -489,6 +527,8 @@ class UserConfigProvider(FileConfigProvider):
   """
 
   _path_template = USER_CONFIG_TEMPLATE
+  # User-level files may hold secrets: owner-only, mode 600.
+  _default_ceiling = 0o600
 
   def _root_dir(self) -> Path:
     return Path.home()
@@ -503,6 +543,9 @@ class ProjectConfigProvider(FileConfigProvider):
   """
 
   _path_template = PROJECT_CONFIG_TEMPLATE
+  # Project-level files are shared artifacts (clones are 644 by default):
+  # group/world read accepted, group/world write still rejected.
+  _default_ceiling = 0o644
 
   def _root_dir(self) -> Path:
     return Path.cwd()
@@ -619,9 +662,13 @@ def load_toml_file(path: Path, security: SecurityConfig | None = None) -> dict[s
   resolved = _default_security(security)
   file_action = resolved.get("file_permissions", SecurityAction.REJECT)
   dir_action = resolved.get("directory_permissions", SecurityAction.REJECT)
+  # Owner-only default (600): this helper serves arbitrary custom paths,
+  # which may hold secrets. Pass file_permissions_ceiling in ``security``
+  # to relax (e.g. 0o644 for shared project-level files).
+  ceiling = resolved.get("file_permissions_ceiling", 0o600)
 
   check_directory_permissions(path, dir_action)
-  _, fd = check_file_permissions(path, file_action)
+  _, fd = check_file_permissions(path, file_action, ceiling=ceiling)
   if fd is None:
     return {}
   # load_toml_from_fd wraps fd in a file object that takes ownership and closes it.
