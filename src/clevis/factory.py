@@ -72,15 +72,38 @@ class Parser(Protocol):
     """Add an argument to the parser."""
     ...
 
-  def add_subparsers(self, **kwargs: Any) -> Any:
+  # Declared as a read-only property (not a method, not a plain variable):
+  # - a ``**kwargs: Any`` *method* can never be satisfied by argparse's real
+  #   ``add_subparsers`` (two typeshed overloads of specific keyword-only
+  #   params, no ``**kwargs``) — passing ``ArgumentParser`` as ``parser=``
+  #   failed on exactly that member;
+  # - a plain ``add_subparsers: Any`` *variable* demands a settable
+  #   attribute, which a method is not ("expected settable variable, got
+  #   read-only attribute", same probe).
+  # A read-only property is satisfied by methods and attributes alike;
+  # clevis's internal call sites lose no needed checking.
+  @property
+  def add_subparsers(self) -> Any:
     """Add subparsers; returns an argparse-compatible sub-parser."""
 
   def parse_args(self, args: list[str] | None = None) -> Namespace:
     """Parse arguments and return a Namespace."""
     ...
 
-  def parse_known_args(self, args: list[str] | None = None) -> tuple[Namespace, list[str]]:
-    """Parse known arguments, returning (namespace, unknown_args)."""
+  def parse_known_args(self, args: list[str] | None = None) -> tuple[Namespace, Any]:
+    """Parse known arguments, returning (namespace, unknown_args).
+
+    The "unknown args" element is deliberately typed ``Any``: CPython's
+    argparse returns a ``list[str]`` of unrecognized arguments at runtime,
+    while typeshed stamps the same method
+    ``tuple[Namespace, Namespace]`` (extras modeled inside a Namespace).
+    Typing it ``list[str]`` makes the protocol structurally incompatible
+    with argparse's real parser (apps passing ``ArgumentParser`` fail the
+    ``parser=`` overload); typing it ``Namespace`` breaks code that
+    indexes the extras (and rejects the runtime contract of every
+    non-argparse parser too). ``Any`` keeps the protocol the wider type —
+    see the typing note on this class.
+    """
     ...
 
 
@@ -193,7 +216,9 @@ def _get_default_parser() -> Parser:
   global _default_parser
   if _default_parser is None:
     _default_parser = argparse.ArgumentParser()
-  return _default_parser  # type: ignore[return-value]
+  return (
+    _default_parser  # argparse.ArgumentParser satisfies Parser structurally (probed 2026-12-27)
+  )
 
 
 def get_sub_parser(parser: Parser) -> SubParser:

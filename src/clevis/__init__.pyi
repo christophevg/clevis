@@ -76,12 +76,18 @@ class Parser(Protocol):
     """Add an argument to the parser."""
     ...
 
-  def add_subparsers(self, **kwargs: Any) -> Any: ...
+  # Read-only property (satisfied by methods and attributes alike): a
+  # **kwargs protocol *method* is unsatisfiable by argparse's real
+  # add_subparsers (typeshed overloads, no **kwargs), and a plain
+  # `add_subparsers: Any` *variable* demands settable. Both probes are on
+  # record (2026-12-27) — ArgumentParser failed parser= on this member.
+  @property
+  def add_subparsers(self) -> Any: ...
   def parse_args(self, args: list[str] | None = None) -> Namespace:
     """Parse arguments and return a Namespace."""
     ...
 
-  def parse_known_args(self, args: list[str] | None = None) -> tuple[Namespace, list[str]]:
+  def parse_known_args(self, args: list[str] | None = None) -> tuple[Namespace, Any]:
     """Parse known arguments, returning (namespace, unknown_args)."""
     ...
 
