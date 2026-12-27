@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.9.1 (2026-12-27)
+
+### Fixed
+
+- Type stubs/runtime typing: the `Parser` protocol is now *structurally
+  satisfied* by `argparse.ArgumentParser` itself. Two defects made the
+  `parser=` overload unusable from external (mypy) consumers:
+  - `parse_known_args` was declared `tuple[Namespace, list[str]]`
+    (typeshed stamps the second slot `Namespace`; runtime returns
+    `list[str]`) — now `tuple[Namespace, Any]`.
+  - `add_subparsers` was declared as a `**kwargs: Any` protocol method,
+    which argparse's overloads can never satisfy — now a read-only
+    property returning `Any` (satisfied by methods and attributes).
+  - Side effect: the `type: ignore[return-value]` on
+    `get_default_parser` became unnecessary and was removed.
+
 ## 0.9.0 (2026-12-27)
 
 ### Changed
