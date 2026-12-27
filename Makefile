@@ -1,5 +1,12 @@
-YOKER_FROM=../yoker
-UV_ARGS=--with-editable ../c4
+.DEFAULT_GOAL := help
+
+# Standalone fallback: only when the shared utility include below is absent
+# (its sectioned help owns the `help` target then).
+ifeq ($(wildcard $(HOME)/.yoker/Makefile),)
+help: ## Show available targets
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-18s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
+endif
+
 -include ~/.yoker/Makefile
 
 .PHONY: env-dev env-run test test-cov test-all run format lint typecheck check build pre-publish publish publish-test clean clean-all
